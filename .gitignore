@@ -1,0 +1,16 @@
+# Private key and certificate: never publish these, make_cert.py creates new ones
+*.key
+*.crt
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors, OS and network captures
+.vscode/
+.DS_Store
+Thumbs.db
+*.pcapng
