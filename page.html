@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Secure Chat</title>
+<style>
+  body { font-family: sans-serif; max-width: 700px; margin: auto; padding: 8px; }
+  input { width: 65%; padding: 8px; }  button { padding: 8px; }
+  .msg { border: 1px solid #888; border-radius: 6px; padding: 8px; margin: 8px 0; }
+  code { word-break: break-all; font-size: 12px; }
+  .bad { color: #d33; font-weight: bold; }
+</style>
+<h2>Secure Chat (TLS 1.3 + AES + RSA)</h2>
+<input id="text" placeholder="Type a message">
+<button onclick="send()">Send</button>
+<div id="policy"></div>
+<span id="lab" hidden><br>
+Key size: <select id="bits"><option>128</option><option>192</option><option selected>256</option></select>
+Mode: <select id="mode"><option>ECB</option><option>CBC</option><option>CBC+CMAC</option><option selected>GCM</option></select></span>
+<div id="list"></div>
+
+<script>
+// This page runs on the laptop AND on the phone. It only shows who we are and talks to the server.
+const me = /Android|iPhone/.test(navigator.userAgent) ? "Phone" : "Laptop";
+let last = "";
+
+async function send() {
+  const box = document.getElementById("text");
+  if (!box.value) return;
+  await fetch("/send", { method: "POST", body: JSON.stringify({ sender: me, text: box.value,
+    mode: document.getElementById("mode").value, bits: Number(document.getElementById("bits").value) }) });
+  box.value = "";
+  load();
+}
+
+async function tamper(id) {
+  await fetch("/tamper", { method: "POST", body: JSON.stringify({ id: id }) });
+  load();
+}
+
+async function load() {                       // asks the server for the messages
+  const answer = await (await fetch("/messages")).text();
+  if (answer === last) return;                // nothing new: do not redraw
+  last = answer;
+  const list = document.getElementById("list");
+  list.textContent = "";
+  for (const m of JSON.parse(answer)) {
+    const box = document.createElement("div");  box.className = "msg";
+    const text = document.createElement("div");
+    text.textContent = m.sender + ": " + m.text;
+    if (m.text.startsWith("TAG MISMATCH")) text.className = "bad";
+    const info = document.createElement("div");
+    info.textContent = m.mode + " | AES-" + m.bits + " | " + (m.authenticated ? "authenticated" : "NOT authenticated");
+    const code = document.createElement("code");
+    code.textContent = "RSA-locked key " + m.wrapped + "... (" + m.wrapped_len + " bytes) | IV " + m.iv +
+                       " | ciphertext " + m.ciphertext + " | tag " + m.tag;
+    const button = document.createElement("button");
+    button.textContent = "Tamper (flip 1 bit)";
+    button.onclick = () => tamper(m.id);
+    box.append(text, info, code, document.createElement("br"), button);
+    list.append(box);
+  }
+}
+
+async function init() {                      // asks the server which security rules apply
+  const cfg = await (await fetch("/config")).json();
+  document.getElementById("lab").hidden = !cfg.lab;
+  document.getElementById("policy").textContent = cfg.lab
+    ? "LAB MODE: you choose the mode and key size (demo only)"
+    : "Security chosen by the server: " + cfg.mode + " + AES-" + cfg.bits;
+}
+
+document.getElementById("text").addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+setInterval(load, 3000);                      // refresh every 3 seconds
+init();
+load();
+</script>
